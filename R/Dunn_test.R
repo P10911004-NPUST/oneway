@@ -73,7 +73,7 @@ Dunn_test <- function(
     df0 <- attr(pre_hoc, "data")
     df1 <- df0
 
-    if (inherits(data, "oneway_ranked_y") || ! inherits(data, "oneway_art"))
+    if (inherits(data, "oneway_ranked_y") & ! inherits(data, "oneway_art"))
         df1[["y"]] <- df1[["ranked_y"]]
     else
         df1[["y"]] <- rank(df1[["y"]])

@@ -92,59 +92,41 @@
 #' @export
 pairwise_comparison <- function(
         data,
-        formula = NULL,
+        formula,
         alpha = 0.05,
         rounding = 4,
         verbose = TRUE,
         p_adjust_method = "holm"
 ) {
-    pre_hoc <- oneway_anova(data = data,
-                            formula = formula,
-                            alpha = alpha,
-                            var_equal = NA,
-                            rounding = rounding,
-                            verbose = FALSE)
-
-    df0 <- attr(pre_hoc, "data")
-
-    is_normal <- attr(pre_hoc, "is_normal")
-    is_var_equal <- attr(pre_hoc, "is_var_equal")
-    is_balance <- is_balance(data, formula)
-
-    # When the data is non-normal, try ART-ANOVA
-    if ( ! is_normal )
+    if (inherits(data, "oneway_aov"))
     {
-        pre_hoc <- oneway_art(data = data,
-                              formula = formula,
-                              alpha = alpha,
-                              var_equal = NA,
-                              rounding = rounding,
-                              verbose = FALSE)
+        pre_hoc <- data
+        is_normal <- attr(pre_hoc, "is_normal")
+        is_var_equal <- attr(pre_hoc, "is_var_equal")
+    } else {
+        is_normal <- normality::is_normal(data, formula)
+        is_var_equal <- varequal::is_var_equal(data, formula)
 
-        df0 <- attr(pre_hoc, "data")
-
-        is_normal <- normality::is_normal(df0, ranked_y ~ x)
-        is_var_equal <- varequal::is_var_equal(df0, ranked_y ~ x)
-
-        # If the aligned-ranked y is still non-normal, then use Kruskal-Wallis + Dunn's test
-        if ( ! is_normal )
+        # Pre-hoc
+        if (isTRUE(is_normal))
         {
-            ret <- Dunn_test(data = data,
-                             formula = formula,
-                             alpha = alpha,
-                             p_adjust_method = p_adjust_method,
-                             rounding = rounding,
-                             verbose = FALSE)
+            pre_hoc <- oneway_anova(data, formula)
 
-            pre_hoc_method <- ret[["pre_hoc"]][["method"]][1]
-            post_hoc_method <- ret[["method"]]
-            protocol <- sprintf("%s + %s", pre_hoc_method, post_hoc_method)
+        } else {
+            pre_hoc <- oneway_art(data, formula)
+            df0 <- attr(pre_hoc, "data")
+            is_normal <- normality::is_normal(df0, ranked_y ~ x)
+            is_var_equal <- varequal::is_var_equal(df0, ranked_y ~ x)
+            if (isFALSE(is_normal))
+                pre_hoc <- Kruskal_Wallis_test(data, formula)
         }
     }
 
-    # If `y` or `ranked_y` is normally distributed, conduct the same procedure
-    # the only difference is using either raw y or aligned-ranked y as the response variable
-    if (is_normal)
+    df0 <- attr(pre_hoc, "data")
+    is_balance <- is_balance(df0, y ~ x)
+
+    # Post-hoc
+    if ( isTRUE(is_normal) )
     {
         if (is_var_equal & is_balance)
             ret <- REGWQ_test(pre_hoc, alpha = alpha, rounding = rounding, verbose = FALSE)
@@ -158,8 +140,80 @@ pairwise_comparison <- function(
         pre_hoc_method <- ret[["pre_hoc"]][["method"]][1]
         post_hoc_method <- ret[["method"]]
         protocol <- sprintf("%s + %s", pre_hoc_method, post_hoc_method)
+    } else {
+        ret <- Dunn_test(data = data,
+                         formula = formula,
+                         alpha = alpha,
+                         p_adjust_method = p_adjust_method,
+                         rounding = rounding,
+                         verbose = FALSE)
     }
 
+    # pre_hoc <- oneway_anova(data = data,
+    #                         formula = formula,
+    #                         alpha = alpha,
+    #                         var_equal = NA,
+    #                         rounding = rounding,
+    #                         verbose = FALSE)
+    #
+    # df0 <- attr(pre_hoc, "data")
+    #
+    # is_normal <- attr(pre_hoc, "is_normal")
+    # is_var_equal <- attr(pre_hoc, "is_var_equal")
+    # is_balance <- is_balance(df0, y ~ x)
+    #
+    # # When the data is non-normal, try ART-ANOVA
+    # if ( ! is_normal )
+    # {
+    #     pre_hoc <- oneway_art(data = data,
+    #                           formula = formula,
+    #                           alpha = alpha,
+    #                           var_equal = NA,
+    #                           rounding = rounding,
+    #                           verbose = FALSE)
+    #
+    #     df0 <- attr(pre_hoc, "data")
+    #
+    #     is_normal <- normality::is_normal(df0, ranked_y ~ x)
+    #     is_var_equal <- varequal::is_var_equal(df0, ranked_y ~ x)
+    #
+    #     # If the aligned-ranked y is still non-normal, then use Kruskal-Wallis + Dunn's test
+    #     if ( ! is_normal )
+    #     {
+    #         ret <- Dunn_test(data = data,
+    #                          formula = formula,
+    #                          alpha = alpha,
+    #                          p_adjust_method = p_adjust_method,
+    #                          rounding = rounding,
+    #                          verbose = FALSE)
+    #
+    #         pre_hoc_method <- ret[["pre_hoc"]][["method"]][1]
+    #         post_hoc_method <- ret[["method"]]
+    #         protocol <- sprintf("%s + %s", pre_hoc_method, post_hoc_method)
+    #     }
+    # }
+    #
+    # # If `y` or `ranked_y` is normally distributed, conduct the same procedure
+    # # the only difference is using either raw y or aligned-ranked y as the response variable
+    # if (is_normal)
+    # {
+    #     if (is_var_equal & is_balance)
+    #         ret <- REGWQ_test(pre_hoc, alpha = alpha, rounding = rounding, verbose = FALSE)
+    #
+    #     if (is_var_equal & ! is_balance)
+    #         ret <- Tukey_Kramer_test(pre_hoc, alpha = alpha, rounding = rounding, verbose = FALSE)
+    #
+    #     if ( ! is_var_equal )
+    #         ret <- Games_Howell_test(pre_hoc, alpha = alpha, rounding = rounding, verbose = FALSE)
+    #
+    #     pre_hoc_method <- ret[["pre_hoc"]][["method"]][1]
+    #     post_hoc_method <- ret[["method"]]
+    #     protocol <- sprintf("%s + %s", pre_hoc_method, post_hoc_method)
+    # }
+
+    pre_hoc_method <- ret[["pre_hoc"]][["method"]][1]
+    post_hoc_method <- ret[["method"]]
+    protocol <- sprintf("%s + %s", pre_hoc_method, post_hoc_method)
     ret[["method"]] <- protocol
 
     if (isTRUE(verbose))
